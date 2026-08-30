@@ -12,6 +12,8 @@ const segmentRoutes = require('./routes/segments');
 const communicationRoutes = require('./routes/communication');
 const dashboardRoutes = require('./routes/dashboard');
 const migrationRoutes = require('./routes/migration');
+const productRoutes = require('./routes/products');
+const syncRoutes = require('./routes/sync');
 
 const app = express();
 
@@ -28,6 +30,8 @@ app.use('/api/segments', segmentRoutes);
 app.use('/api/communication', communicationRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/migration', migrationRoutes);
+app.use('/api/products', productRoutes);
+app.use('/api/sync', syncRoutes);
 
 app.use((req, res) => res.status(404).json({ error: 'Route not found' }));
 app.use(errorHandler);

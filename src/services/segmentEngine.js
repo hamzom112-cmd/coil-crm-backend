@@ -34,12 +34,12 @@ function ruleMatches(rule, purchases) {
 
 async function evaluateCustomer(customerId, client = pool) {
   const purchasesRes = await client.query(
-    'SELECT product_type, total FROM purchases WHERE customer_id = $1',
+    'SELECT product_type, total FROM purchases WHERE customer_id = $1 AND deleted_at IS NULL',
     [customerId]
   );
   const purchases = purchasesRes.rows;
 
-  const segmentsRes = await client.query('SELECT id, name, rule_json FROM segments');
+  const segmentsRes = await client.query('SELECT id, name, rule_json FROM segments WHERE deleted_at IS NULL');
   const segments = segmentsRes.rows;
 
   const matchedSegmentIds = segments
@@ -88,7 +88,7 @@ async function evaluateCustomer(customerId, client = pool) {
   const manualTags = existingTags.filter((t) => !systemSegmentNames.includes(t));
   const mergedTags = Array.from(new Set([...manualTags, ...segmentNames]));
 
-  await client.query('UPDATE customers SET tags = $1, updated_at = now() WHERE id = $2', [
+  await client.query('UPDATE customers SET tags = $1 WHERE id = $2', [
     mergedTags,
     customerId,
   ]);
@@ -97,7 +97,7 @@ async function evaluateCustomer(customerId, client = pool) {
 }
 
 async function evaluateAllCustomers() {
-  const { rows } = await pool.query('SELECT id FROM customers');
+  const { rows } = await pool.query('SELECT id FROM customers WHERE deleted_at IS NULL');
   for (const row of rows) {
     await evaluateCustomer(row.id);
   }

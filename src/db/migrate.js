@@ -32,11 +32,6 @@ async function run() {
       } else {
         console.log('Admin user already exists, skipping seed.');
       }
-      await client.query("UPDATE users SET role = 'admin' WHERE email = $1", [email]);
-      await client.query(
-        'UPDATE customers SET owner_id = (SELECT id FROM users WHERE email = $1) WHERE owner_id IS NULL',
-        [email]
-      );
     }
 
     console.log('Migrations complete.');

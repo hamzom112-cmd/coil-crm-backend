@@ -12,8 +12,8 @@ router.get('/', async (req, res, next) => {
     if (!customer_id) return res.status(400).json({ error: 'customer_id is required' });
 
     const { rows } = await pool.query(
-      'SELECT l.* FROM communication_log l JOIN customers c ON c.id=l.customer_id WHERE l.customer_id=$1 AND c.owner_id=$2 ORDER BY l.timestamp DESC',
-      [customer_id,req.user.id]
+      'SELECT * FROM communication_log WHERE customer_id = $1 AND deleted_at IS NULL ORDER BY timestamp DESC',
+      [customer_id]
     );
     res.json({ communications: rows });
   } catch (err) {
@@ -22,32 +22,37 @@ router.get('/', async (req, res, next) => {
 });
 
 // POST /api/communication
-// Body: { customer_id, type: 'whatsapp'|'call'|'sms'|'visit'|'other', direction, notes }
-// The mobile app calls this right after opening a wa.me or tel: link, so
-// every tap gets logged even though the actual call/chat happens outside the app.
+// Body: { id, customer_id, type: 'whatsapp'|'call'|'sms'|'visit'|'other', direction, notes }
+// Accepts an optional client-supplied `id` so entries logged offline (every
+// WhatsApp/Call tap logs one immediately, online or not) keep a stable
+// identity through sync.
 router.post('/', async (req, res, next) => {
   try {
-    const { customer_id, type, direction, notes, timestamp } = req.body;
+    const { id, customer_id, type, direction, notes, timestamp } = req.body;
     if (!customer_id || !type) return res.status(400).json({ error: 'customer_id and type are required' });
 
-    const ownerCheck=await pool.query('SELECT id FROM customers WHERE id=$1 AND owner_id=$2',[customer_id,req.user.id]);
-    if(!ownerCheck.rowCount)return res.status(404).json({error:'Customer not found in your workspace'});
     const { rows } = await pool.query(
-      `INSERT INTO communication_log (customer_id, type, direction, notes, timestamp)
-       VALUES ($1, $2, COALESCE($3, 'outbound'), $4, COALESCE($5, now()))
+      `INSERT INTO communication_log (id, customer_id, type, direction, notes, timestamp)
+       VALUES (COALESCE($1::uuid, gen_random_uuid()), $2, $3, COALESCE($4, 'outbound'), $5, COALESCE($6, now()))
+       ON CONFLICT (id) DO NOTHING
        RETURNING *`,
-      [customer_id, type, direction, notes || null, timestamp || null]
+      [id || null, customer_id, type, direction, notes || null, timestamp || null]
     );
-    res.status(201).json({ communication: rows[0] });
+    // ON CONFLICT DO NOTHING returns no row on a repeat sync push — that's
+    // fine, it just means this entry already made it to the server.
+    res.status(201).json({ communication: rows[0] || null });
   } catch (err) {
     next(err);
   }
 });
 
-// DELETE /api/communication/:id
+// DELETE /api/communication/:id  (soft delete)
 router.delete('/:id', async (req, res, next) => {
   try {
-    const { rowCount } = await pool.query('DELETE FROM communication_log l USING customers c WHERE l.id=$1 AND c.id=l.customer_id AND c.owner_id=$2',[req.params.id,req.user.id]);
+    const { rowCount } = await pool.query(
+      'UPDATE communication_log SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL',
+      [req.params.id]
+    );
     if (rowCount === 0) return res.status(404).json({ error: 'Log entry not found' });
     res.status(204).send();
   } catch (err) {

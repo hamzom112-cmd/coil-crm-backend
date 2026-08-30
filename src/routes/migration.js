@@ -16,17 +16,17 @@ router.post('/export', async (req, res, next) => {
     const { customer_ids, format = 'json' } = req.body;
 
     const customersRes = customer_ids === 'all'
-      ? await pool.query('SELECT * FROM customers ORDER BY created_at')
-      : await pool.query('SELECT * FROM customers WHERE id = ANY($1::uuid[])', [customer_ids || []]);
+      ? await pool.query('SELECT * FROM customers WHERE deleted_at IS NULL ORDER BY created_at')
+      : await pool.query('SELECT * FROM customers WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL', [customer_ids || []]);
 
     const customers = customersRes.rows;
     const ids = customers.map((c) => c.id);
 
     const purchasesRes = ids.length
-      ? await pool.query('SELECT * FROM purchases WHERE customer_id = ANY($1::uuid[])', [ids])
+      ? await pool.query('SELECT * FROM purchases WHERE customer_id = ANY($1::uuid[]) AND deleted_at IS NULL', [ids])
       : { rows: [] };
     const commsRes = ids.length
-      ? await pool.query('SELECT * FROM communication_log WHERE customer_id = ANY($1::uuid[])', [ids])
+      ? await pool.query('SELECT * FROM communication_log WHERE customer_id = ANY($1::uuid[]) AND deleted_at IS NULL', [ids])
       : { rows: [] };
 
     if (format === 'csv') {
@@ -83,13 +83,13 @@ router.post('/import', async (req, res, next) => {
     const phoneToId = {};
     for (const c of customers) {
       const result = await client.query(
-        `INSERT INTO customers (name, phone, email, address, tags)
-         VALUES ($1, $2, $3, $4, $5)
+        `INSERT INTO customers (name, phone, email, address, tags, business_type, notes)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
          ON CONFLICT (phone) DO UPDATE SET
            name = EXCLUDED.name, email = EXCLUDED.email, address = EXCLUDED.address,
-           updated_at = now()
+           business_type = EXCLUDED.business_type, notes = EXCLUDED.notes, updated_at = now()
          RETURNING id, phone`,
-        [c.name, c.phone, c.email || null, c.address || null, c.tags || []]
+        [c.name, c.phone, c.email || null, c.address || null, c.tags || [], c.business_type || null, c.notes || null]
       );
       phoneToId[c.phone] = result.rows[0].id;
     }

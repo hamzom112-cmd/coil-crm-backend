@@ -13,7 +13,8 @@ const APP_KEY = process.env.APP_KEY || '';
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: Number(process.env.PG_POOL_MAX) || 5 });
 pool.on('error', (err) => console.error('Database connection error', err.message));
 
-const TABLES = { contacts: 'evm_contacts', enquiries: 'evm_enquiries' };
+// docs = quotations, price list, coil stock, to-dos, settings (each carries its own 'kind')
+const TABLES = { contacts: 'evm_contacts', enquiries: 'evm_enquiries', docs: 'evm_docs' };
 const PULL_LIMIT = 2000;
 const MAX_PUSH = 1000;
 
@@ -26,6 +27,9 @@ async function setup() {
     CREATE TABLE IF NOT EXISTS evm_enquiries (
       id TEXT PRIMARY KEY, data JSONB NOT NULL, updated_at BIGINT NOT NULL DEFAULT 0, rev BIGINT NOT NULL);
     CREATE INDEX IF NOT EXISTS evm_enquiries_rev ON evm_enquiries (rev);
+    CREATE TABLE IF NOT EXISTS evm_docs (
+      id TEXT PRIMARY KEY, data JSONB NOT NULL, updated_at BIGINT NOT NULL DEFAULT 0, rev BIGINT NOT NULL);
+    CREATE INDEX IF NOT EXISTS evm_docs_rev ON evm_docs (rev);
     CREATE TABLE IF NOT EXISTS evm_devices (
       name TEXT PRIMARY KEY, last_seen TIMESTAMPTZ NOT NULL DEFAULT now(), version TEXT);
   `);
@@ -67,7 +71,7 @@ app.post('/api/sync', requireKey, async (req, res, next) => {
   const device = String(body.device || '').trim().slice(0, 60);
   if (!device) return res.status(400).json({ error: 'Missing phone name.' });
   const since = Math.max(0, Number(body.since) || 0);
-  const incoming = { contacts: cleanRows(body.contacts), enquiries: cleanRows(body.enquiries) };
+  const incoming = { contacts: cleanRows(body.contacts), enquiries: cleanRows(body.enquiries), docs: cleanRows(body.docs) };
 
   const client = await pool.connect();
   try {
